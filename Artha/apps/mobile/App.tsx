@@ -8,12 +8,13 @@ import * as DocumentPicker from "expo-document-picker";
 import {
   BookOpen, Bookmark, CheckSquare, Cloud, FileText, Grid2X2,
   RefreshCw, Youtube, LogOut, Plus, Trash2, Edit2, Pin, PinOff,
-  Search, ArrowLeft, X, AlertTriangle, ExternalLink, Sparkles, Upload, Eye, Check
+  Search, ArrowLeft, X, AlertTriangle, ExternalLink, Sparkles, Upload, Eye, Check, Settings
 } from "lucide-react-native";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./lib/supabase";
 import { notesSyncEngine } from "./lib/notes";
 import { UtilitiesModal } from "./components/UtilitiesModal";
+import { SettingsModal } from "./components/SettingsModal";
 import {
   createDocumentReadUrl,
   deleteStoredDocument,
@@ -143,6 +144,7 @@ function Dashboard({ session }: { session: Session }) {
   const [pendingCount, setPendingCount] = useState(0);
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [deviceId, setDeviceId] = useState("");
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("not_synced");
   const [syncError, setSyncError] = useState<string | null>(null);
   const [localLoading, setLocalLoading] = useState(true);
@@ -152,6 +154,7 @@ function Dashboard({ session }: { session: Session }) {
   const [isTasksViewOpen, setIsTasksViewOpen] = useState(false);
   const [isSearchViewOpen, setIsSearchViewOpen] = useState(false);
   const [isUtilitiesOpen, setIsUtilitiesOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [linksModalKind, setLinksModalKind] = useState<"youtube" | "bookmark" | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -202,6 +205,9 @@ function Dashboard({ session }: { session: Session }) {
   const [docDesc, setDocDesc] = useState("");
   const [docCollection, setDocCollection] = useState("");
   const [docTags, setDocTags] = useState("");
+  const [docReadPage, setDocReadPage] = useState("");
+  const [docTotalPages, setDocTotalPages] = useState("");
+  const [docReadNote, setDocReadNote] = useState("");
   const [uploadStage, setUploadStage] = useState<string | null>(null);
   const [savingDoc, setSavingDoc] = useState(false);
 
@@ -220,6 +226,7 @@ function Dashboard({ session }: { session: Session }) {
       setPendingCount(state.pendingCount);
       setConflicts(state.conflicts);
       setLastSyncedAt(state.lastSyncedAt);
+      setDeviceId(state.deviceId);
       setSyncStatus((prev) => (prev === "syncing" ? prev : state.status));
     } catch (err: unknown) {
       setSyncError(err instanceof Error ? err.message : "Failed to load local workspace");
@@ -472,6 +479,9 @@ function Dashboard({ session }: { session: Session }) {
     setDocDesc("");
     setDocCollection("");
     setDocTags("");
+    setDocReadPage("");
+    setDocTotalPages("");
+    setDocReadNote("");
     setUploadStage(null);
     setIsDocModalOpen(true);
   };
@@ -484,6 +494,9 @@ function Dashboard({ session }: { session: Session }) {
     setDocDesc(doc.description || "");
     setDocCollection(doc.content?.collection || "");
     setDocTags((doc.tags || []).join(", "));
+    setDocReadPage(doc.content?.reading_page ? String(doc.content.reading_page) : "");
+    setDocTotalPages(doc.content?.total_pages ? String(doc.content.total_pages) : "");
+    setDocReadNote(doc.content?.reading_note || "");
     setUploadStage(null);
     setIsDocModalOpen(true);
   };
@@ -519,11 +532,16 @@ function Dashboard({ session }: { session: Session }) {
       if (!docTitle.trim()) { Alert.alert("Validation", "Title is required."); return; }
       setSavingDoc(true);
       try {
+        const pageNum = docReadPage.trim() ? Math.max(1, parseInt(docReadPage, 10)) : null;
+        const totalNum = docTotalPages.trim() ? Math.max(1, parseInt(docTotalPages, 10)) : null;
         await notesSyncEngine.updateLocalDocument(session.user.id, editingDoc.id, {
           title: docTitle.trim(),
           description: docDesc.trim() || null,
           collection: docCollection.trim() || null,
           tags,
+          reading_page: pageNum && Number.isFinite(pageNum) ? pageNum : null,
+          total_pages: totalNum && Number.isFinite(totalNum) ? totalNum : null,
+          reading_note: docReadNote.trim() || null,
         });
         await refreshLocalState();
         setIsDocModalOpen(false);
@@ -732,6 +750,9 @@ function Dashboard({ session }: { session: Session }) {
         <View style={s.userRow}>
           <View style={s.avatar}><Text style={s.avatarText}>{initials}</Text></View>
           <Text style={s.userEmail} numberOfLines={1}>{session.user.email}</Text>
+          <TouchableOpacity onPress={() => setIsSettingsOpen(true)} style={s.signOutBtn} accessibilityLabel="Settings">
+            <Settings size={16} color="#a895ff" />
+          </TouchableOpacity>
           <TouchableOpacity onPress={signOut} style={s.signOutBtn} accessibilityLabel="Sign out">
             <LogOut size={16} color="#858695" />
           </TouchableOpacity>
@@ -1053,6 +1074,13 @@ function Dashboard({ session }: { session: Session }) {
                   {item.description ? <Text style={s.noteItemBody} numberOfLines={3}>{item.description}</Text> : null}
                   <View style={s.tagsRow}>
                     {item.content?.collection ? <View style={[s.tagBadge, { backgroundColor: "#1c2436" }]}><Text style={[s.tagText, { color: "#8bc5ff" }]}>{item.content.collection}</Text></View> : null}
+                    {item.content?.reading_page ? (
+                      <View style={[s.tagBadge, { backgroundColor: "#1e332b" }]}>
+                        <Text style={[s.tagText, { color: "#8ed8ad" }]}>
+                          Page {item.content.reading_page}{item.content.reading_progress_pct !== undefined ? ` (${item.content.reading_progress_pct}%)` : ""}
+                        </Text>
+                      </View>
+                    ) : null}
                     {(item.tags || []).map((tag) => <View key={tag} style={s.tagBadge}><Text style={s.tagText}>#{tag}</Text></View>)}
                   </View>
                   <Text style={s.noteItemDate}>{new Date(item.updated_at).toLocaleDateString()}{item.revision === 0 ? " · Local draft" : ""}</Text>
@@ -1205,6 +1233,15 @@ function Dashboard({ session }: { session: Session }) {
             <TextInput style={[s.editorInput, { minHeight: 75, textAlignVertical: "top" }]} placeholder="Description (optional)" placeholderTextColor="#666" value={docDesc} onChangeText={setDocDesc} multiline editable={!savingDoc} />
             <TextInput style={s.editorInput} placeholder="Collection (e.g. Books)" placeholderTextColor="#666" value={docCollection} onChangeText={setDocCollection} editable={!savingDoc} />
             <TextInput style={s.editorInput} placeholder="Tags (comma separated)" placeholderTextColor="#666" value={docTags} onChangeText={setDocTags} editable={!savingDoc} />
+            {editingDoc ? (
+              <>
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <TextInput style={[s.editorInput, { flex: 1 }]} placeholder="Current page" placeholderTextColor="#666" keyboardType="numeric" value={docReadPage} onChangeText={setDocReadPage} editable={!savingDoc} />
+                  <TextInput style={[s.editorInput, { flex: 1 }]} placeholder="Total pages" placeholderTextColor="#666" keyboardType="numeric" value={docTotalPages} onChangeText={setDocTotalPages} editable={!savingDoc} />
+                </View>
+                <TextInput style={s.editorInput} placeholder="Reading note (optional)" placeholderTextColor="#666" value={docReadNote} onChangeText={setDocReadNote} editable={!savingDoc} />
+              </>
+            ) : null}
             {uploadStage ? <Text style={{ color: "#a895ff", fontSize: 12 }}>{uploadStage}</Text> : null}
             <View style={s.editorActions}>
               <TouchableOpacity style={s.cancelBtn} onPress={() => setIsDocModalOpen(false)} disabled={savingDoc}><Text style={s.cancelBtnText}>Cancel</Text></TouchableOpacity>
@@ -1244,6 +1281,25 @@ function Dashboard({ session }: { session: Session }) {
 
       {/* ─── Utilities Modal ──────────────────────────────────────────────── */}
       <UtilitiesModal visible={isUtilitiesOpen} onClose={() => setIsUtilitiesOpen(false)} />
+
+      {/* ─── Settings Modal ───────────────────────────────────────────────── */}
+      <SettingsModal
+        visible={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        user={session.user}
+        deviceId={deviceId}
+        syncStatus={syncStatus}
+        lastSyncedAt={lastSyncedAt}
+        pendingCount={pendingCount}
+        conflictsCount={conflicts.length}
+        cachedItemsCount={allActiveItems.length}
+        onSyncNow={sync}
+        onClearCache={async () => {
+          await notesSyncEngine.clearLocalWorkspace(session.user.id);
+          await refreshLocalState();
+        }}
+        onSignOut={signOut}
+      />
 
       {/* ─── Conflict Resolution Modal ─────────────────────────────────────── */}
       <Modal visible={Boolean(activeConflict)} animationType="fade" transparent>
