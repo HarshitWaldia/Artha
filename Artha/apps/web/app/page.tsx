@@ -1,15 +1,16 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   BookOpen, Bookmark, CheckSquare, Cloud, FileText, Grid2X2,
   Plus, Search, Settings, Youtube, RefreshCw, LogOut, Trash2,
   Edit2, Pin, PinOff, X, AlertCircle, AlertTriangle, Play,
-  ExternalLink, Link2, Sparkles, Upload, Eye, Check, Calendar
+  ExternalLink, Link2, Sparkles, Upload, Eye, Check, Calendar, Wrench
 } from "lucide-react";
 import { useAuth } from "./auth-provider";
 import AuthPage from "./auth/page";
 import { UtilitiesPanel } from "../components/utilities-panel";
+import { SettingsPanel } from "../components/settings-panel";
 import { notesSyncEngine } from "../lib/notes";
 import {
   createDocumentReadUrl,
@@ -27,6 +28,7 @@ import {
   validateDocumentFile,
   type ArthaItem,
   type DocumentItem,
+  type DocumentReadingBookmark,
   type ItemType,
   type NoteItem,
   type SavedLinkItem,
@@ -44,7 +46,8 @@ const nav = [
   { label: "YouTube", icon: Youtube },
   { label: "Bookmarks", icon: Bookmark },
   { label: "Tasks", icon: CheckSquare },
-  { label: "Utilities", icon: Settings },
+  { label: "Utilities", icon: Wrench },
+  { label: "Settings", icon: Settings },
 ];
 
 function formatSyncLabel(
@@ -159,6 +162,14 @@ export default function Home() {
   const [readingText, setReadingText] = useState<string | null>(null);
   const [readerLoading, setReaderLoading] = useState(false);
   const [readerError, setReaderError] = useState<string | null>(null);
+  const [readerPage, setReaderPage] = useState("");
+  const [readerTotalPages, setReaderTotalPages] = useState("");
+  const [readerNote, setReaderNote] = useState("");
+  const [readerBookmarks, setReaderBookmarks] = useState<DocumentReadingBookmark[]>([]);
+  const [newReaderBmLabel, setNewReaderBmLabel] = useState("");
+  const [savingReadingProgress, setSavingReadingProgress] = useState(false);
+  const [deviceId, setDeviceId] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Embedded YouTube Player Modal State
   const [playingVideo, setPlayingVideo] = useState<SavedLinkItem | null>(null);
@@ -179,6 +190,7 @@ export default function Home() {
       setPendingCount(state.pendingCount);
       setConflicts(state.conflicts);
       setLastSyncedAt(state.lastSyncedAt);
+      setDeviceId(state.deviceId);
       setSyncStatus((prev) => (prev === "syncing" ? prev : state.status));
     } catch (err: unknown) {
       setSyncError(err instanceof Error ? err.message : "Failed to read local storage");
@@ -201,6 +213,25 @@ export default function Home() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setActive("Search");
+        setTimeout(() => searchInputRef.current?.focus(), 0);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (!isTyping && e.key === "/") {
+        e.preventDefault();
+        setActive("Search");
+        setTimeout(() => searchInputRef.current?.focus(), 0);
+        return;
+      }
       if (e.key === "Escape") {
         if (isEditorOpen && !editorSaving) setIsEditorOpen(false);
         if (isTaskModalOpen && !taskSaving) setIsTaskModalOpen(false);
@@ -685,6 +716,11 @@ export default function Home() {
     setReadingUrl(null);
     setReadingText(null);
     setReaderError(null);
+    setReaderPage(doc.content?.reading_page ? String(doc.content.reading_page) : "");
+    setReaderTotalPages(doc.content?.total_pages ? String(doc.content.total_pages) : "");
+    setReaderNote(doc.content?.reading_note || "");
+    setReaderBookmarks(Array.isArray(doc.content?.reading_bookmarks) ? doc.content.reading_bookmarks : []);
+    setNewReaderBmLabel("");
 
     if (!doc.storage_path) {
       setReaderError("No storage path recorded for this document.");
@@ -704,6 +740,52 @@ export default function Home() {
     } finally {
       setReaderLoading(false);
     }
+  };
+
+  const handleSaveReadingProgress = async (nextBookmarks = readerBookmarks) => {
+    if (!readingDoc || !user) return;
+    setSavingReadingProgress(true);
+    try {
+      const pageNum = readerPage.trim() ? Math.max(1, parseInt(readerPage, 10)) : null;
+      const totalNum = readerTotalPages.trim() ? Math.max(1, parseInt(readerTotalPages, 10)) : null;
+      const updated = await notesSyncEngine.updateLocalDocument(user.id, readingDoc.id, {
+        reading_page: Number.isFinite(pageNum) ? pageNum : null,
+        total_pages: Number.isFinite(totalNum) ? totalNum : null,
+        reading_note: readerNote.trim() || null,
+        reading_bookmarks: nextBookmarks,
+      });
+      setReadingDoc(updated);
+      await refreshLocalState();
+      setActionMessage("Reading position saved locally.");
+    } catch (err: unknown) {
+      setReaderError(err instanceof Error ? err.message : "Failed to save reading progress");
+    } finally {
+      setSavingReadingProgress(false);
+    }
+  };
+
+  const handleAddReaderBookmark = async () => {
+    const label = newReaderBmLabel.trim() || (readerPage.trim() ? `Page ${readerPage.trim()}` : "Bookmark");
+    const pageNum = readerPage.trim() ? parseInt(readerPage, 10) : undefined;
+    const next: DocumentReadingBookmark[] = [
+      ...readerBookmarks,
+      {
+        id: generateUuid(),
+        label,
+        page: pageNum && Number.isFinite(pageNum) ? pageNum : undefined,
+        created_at: new Date().toISOString(),
+      },
+    ];
+    setReaderBookmarks(next);
+    setNewReaderBmLabel("");
+    await handleSaveReadingProgress(next);
+  };
+
+  const handleClearLocalCache = async () => {
+    if (!user) return;
+    await notesSyncEngine.clearLocalWorkspace(user.id);
+    await refreshLocalState();
+    setActionMessage("Local cache cleared. Press Sync Now to pull from cloud.");
   };
 
   // ─── Open Any Item From Search or Overview ────────────────────────────────
@@ -844,13 +926,20 @@ export default function Home() {
 
   return (
     <main className="shell">
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <aside className="sidebar" aria-label="Primary navigation">
         <div className="brand"><b>A</b> Artha</div>
         <p className="muted tiny">WORKSPACE</p>
         {nav.map(({ label, icon: Icon }) => {
           const count = getNavCount(label);
           return (
-            <button type="button" key={label} className={`nav ${active === label ? "active" : ""}`} onClick={() => setActive(label)}>
+            <button
+              type="button"
+              key={label}
+              className={`nav ${active === label ? "active" : ""}`}
+              aria-current={active === label ? "page" : undefined}
+              onClick={() => setActive(label)}
+            >
               <Icon size={17} />
               <span>{label}</span>
               {count > 0 && (
@@ -888,13 +977,14 @@ export default function Home() {
         </div>
       </aside>
 
-      <section className="main">
+      <section id="main-content" className="main" tabIndex={-1}>
         <header>
           <div className="crumb">Workspace <span>/</span> {active}</div>
           <div className="topright">
             <label className="header-search">
               <Search size={14} />
               <input
+                ref={searchInputRef}
                 value={globalQuery}
                 onChange={(e) => {
                   setGlobalQuery(e.target.value);
@@ -903,7 +993,7 @@ export default function Home() {
                 onFocus={() => {
                   if (globalQuery && active !== "Search") setActive("Search");
                 }}
-                placeholder="Search everything…"
+                placeholder="Search everything… (Ctrl+K)"
                 aria-label="Global workspace search"
               />
               {globalQuery && (
@@ -1289,6 +1379,14 @@ export default function Home() {
                           <span>{doc.content?.original_file_name || "Document"}</span>
                           {doc.content?.file_size ? <span>· {formatFileSize(doc.content.file_size)}</span> : null}
                           {doc.content?.collection ? <span className="collection-badge">{doc.content.collection}</span> : null}
+                          {doc.content?.reading_page ? (
+                            <span className="tag-badge">
+                              Page {doc.content.reading_page}
+                              {doc.content.reading_progress_pct !== undefined ? ` (${doc.content.reading_progress_pct}%)` : ""}
+                            </span>
+                          ) : doc.content?.reading_progress_pct !== undefined ? (
+                            <span className="tag-badge">{doc.content.reading_progress_pct}% read</span>
+                          ) : null}
                         </div>
                         {doc.description && <p className="note-card-body">{doc.description}</p>}
                         {doc.tags && doc.tags.length > 0 && (
@@ -1541,6 +1639,19 @@ export default function Home() {
             </div>
           ) : active === "Utilities" ? (
             <UtilitiesPanel />
+          ) : active === "Settings" ? (
+            <SettingsPanel
+              user={user}
+              deviceId={deviceId}
+              syncStatus={syncStatus}
+              lastSyncedAt={lastSyncedAt}
+              pendingCount={pendingCount}
+              conflictsCount={conflicts.length}
+              cachedItemsCount={allActiveItems.length}
+              onSyncNow={sync}
+              onClearCache={handleClearLocalCache}
+              onSignOut={signOut}
+            />
           ) : (
             <div style={{ textAlign: "center", padding: "80px 20px" }}>
               <h2>{active} Module</h2>
@@ -1716,6 +1827,92 @@ export default function Home() {
                 </a>
               </div>
             )}
+
+            <div className="reader-progress-panel">
+              <div className="reader-progress-row">
+                <strong style={{ fontSize: 12, color: "#f4f4f5", marginRight: "auto" }}>Reading Position &amp; Bookmarks</strong>
+                {readingDoc.content?.reading_progress_pct !== undefined && (
+                  <span className="tag-badge">{readingDoc.content.reading_progress_pct}% read</span>
+                )}
+              </div>
+              <div className="reader-progress-row">
+                <input
+                  type="number"
+                  min={1}
+                  className="modal-input"
+                  style={{ width: 100 }}
+                  placeholder="Page"
+                  aria-label="Current page"
+                  value={readerPage}
+                  onChange={(e) => setReaderPage(e.target.value)}
+                />
+                <input
+                  type="number"
+                  min={1}
+                  className="modal-input"
+                  style={{ width: 115 }}
+                  placeholder="Total pages"
+                  aria-label="Total pages"
+                  value={readerTotalPages}
+                  onChange={(e) => setReaderTotalPages(e.target.value)}
+                />
+                <input
+                  className="modal-input"
+                  style={{ flex: 1, minWidth: 160 }}
+                  placeholder="Reading note (optional)"
+                  aria-label="Reading note"
+                  value={readerNote}
+                  onChange={(e) => setReaderNote(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={savingReadingProgress}
+                  onClick={() => handleSaveReadingProgress()}
+                >
+                  {savingReadingProgress ? "Saving…" : "Save Progress"}
+                </button>
+              </div>
+              <div className="reader-progress-row">
+                <input
+                  className="modal-input"
+                  style={{ flex: 1, minWidth: 160 }}
+                  placeholder="Bookmark label (e.g. Chapter 3 summary)"
+                  aria-label="New reading bookmark label"
+                  value={newReaderBmLabel}
+                  onChange={(e) => setNewReaderBmLabel(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={savingReadingProgress}
+                  onClick={handleAddReaderBookmark}
+                >
+                  + Add bookmark
+                </button>
+              </div>
+              {readerBookmarks.length > 0 && (
+                <div className="note-tags">
+                  {readerBookmarks.map((bm) => (
+                    <span key={bm.id} className="tag-badge" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <span>{bm.label}{bm.page ? ` (p.${bm.page})` : ""}</span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Remove ${bm.label}`}
+                        onClick={() => {
+                          const next = readerBookmarks.filter((b) => b.id !== bm.id);
+                          setReaderBookmarks(next);
+                          handleSaveReadingProgress(next);
+                        }}
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
