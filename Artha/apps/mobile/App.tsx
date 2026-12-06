@@ -13,6 +13,7 @@ import {
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./lib/supabase";
 import { notesSyncEngine } from "./lib/notes";
+import { UtilitiesModal } from "./components/UtilitiesModal";
 import {
   createDocumentReadUrl,
   deleteStoredDocument,
@@ -45,7 +46,7 @@ const defaultCards = [
   { title: "YouTube", subtitle: "Saved videos", icon: Youtube, color: "#ff969e" },
   { title: "Bookmarks", subtitle: "Useful websites", icon: Bookmark, color: "#8ed8ad" },
   { title: "Tasks", subtitle: "Checklists & to-dos", icon: CheckSquare, color: "#f1c27d" },
-  { title: "Utilities", subtitle: "Everyday tools (next)", icon: Grid2X2, color: "#d2a8ff" },
+  { title: "Utilities", subtitle: "Calc, Pomodoro, QR, Color", icon: Grid2X2, color: "#d2a8ff" },
 ];
 
 function formatSyncLabel(
@@ -150,6 +151,7 @@ function Dashboard({ session }: { session: Session }) {
   const [isLibraryViewOpen, setIsLibraryViewOpen] = useState(false);
   const [isTasksViewOpen, setIsTasksViewOpen] = useState(false);
   const [isSearchViewOpen, setIsSearchViewOpen] = useState(false);
+  const [isUtilitiesOpen, setIsUtilitiesOpen] = useState(false);
   const [linksModalKind, setLinksModalKind] = useState<"youtube" | "bookmark" | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -795,7 +797,7 @@ function Dashboard({ session }: { session: Session }) {
                   else if (title === "Tasks") setIsTasksViewOpen(true);
                   else if (title === "YouTube") setLinksModalKind("youtube");
                   else if (title === "Bookmarks") setLinksModalKind("bookmark");
-                  else Alert.alert(title, `${title} module is next in Phase 3.`);
+                  else setIsUtilitiesOpen(true);
                 }}
               >
                 <View style={[s.iconBox, { backgroundColor: color + "20" }]}><Icon size={21} color={color} /></View>
@@ -1239,6 +1241,9 @@ function Dashboard({ session }: { session: Session }) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* ─── Utilities Modal ──────────────────────────────────────────────── */}
+      <UtilitiesModal visible={isUtilitiesOpen} onClose={() => setIsUtilitiesOpen(false)} />
 
       {/* ─── Conflict Resolution Modal ─────────────────────────────────────── */}
       <Modal visible={Boolean(activeConflict)} animationType="fade" transparent>
