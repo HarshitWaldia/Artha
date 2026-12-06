@@ -194,8 +194,8 @@ Recommended common fields for syncable entities include `id`, `user_id`, `create
 ### Phase 3 — Productivity tools
 - [x] Add tasks and checklists.
 - [x] Add calculator, timers, unit conversion, and QR tools.
-- [ ] Add saved reading position and note pinning.
-- [ ] Improve keyboard navigation and accessibility.
+- [x] Add saved reading position and note pinning.
+- [x] Improve keyboard navigation and accessibility.
 
 ### Phase 4 — Robustness and release
 - [ ] Implement persistent local queues if offline editing is required.
