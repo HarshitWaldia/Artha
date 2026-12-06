@@ -26,6 +26,14 @@ export type TaskContent = {
   [key: string]: unknown;
 };
 
+export type DocumentReadingBookmark = {
+  id: string;
+  label: string;
+  page?: number;
+  note?: string;
+  created_at: string;
+};
+
 export type DocumentContent = {
   storage_provider?: StorageProvider;
   original_file_name?: string;
@@ -33,6 +41,11 @@ export type DocumentContent = {
   file_size?: number;
   collection?: string;
   drive_file_id?: string;
+  reading_page?: number;
+  total_pages?: number;
+  reading_progress_pct?: number;
+  reading_note?: string;
+  reading_bookmarks?: DocumentReadingBookmark[];
   [key: string]: unknown;
 };
 
@@ -150,11 +163,24 @@ export const CreateDocumentInputSchema = z.object({
 
 export type CreateDocumentInput = z.infer<typeof CreateDocumentInputSchema>;
 
+export const DocumentReadingBookmarkSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().trim().min(1).max(160),
+  page: z.number().int().positive().optional(),
+  note: z.string().trim().max(500).optional(),
+  created_at: z.string(),
+});
+
 export const UpdateDocumentInputSchema = z.object({
   title: z.string().trim().min(1, "Title cannot be empty").max(500).optional(),
   collection: z.string().trim().max(64).nullable().optional(),
   tags: z.array(z.string().trim().max(64)).optional(),
   description: z.string().trim().max(5000).nullable().optional(),
+  reading_page: z.number().int().positive().nullable().optional(),
+  total_pages: z.number().int().positive().nullable().optional(),
+  reading_progress_pct: z.number().min(0).max(100).nullable().optional(),
+  reading_note: z.string().trim().max(2000).nullable().optional(),
+  reading_bookmarks: z.array(DocumentReadingBookmarkSchema).optional(),
 });
 
 export type UpdateDocumentInput = z.infer<typeof UpdateDocumentInputSchema>;

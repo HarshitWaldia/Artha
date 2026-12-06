@@ -373,6 +373,7 @@ export type SyncEngineState = {
   pendingCount: number;
   conflicts: SyncConflict[];
   lastSyncedAt: string | null;
+  deviceId: string;
   status: SyncStatus;
 };
 
@@ -430,8 +431,23 @@ export class NotesSyncEngine {
       pendingCount: pending.length,
       conflicts,
       lastSyncedAt: meta.lastSyncedAt,
+      deviceId: meta.deviceId,
       status,
     };
+  }
+
+  async clearLocalWorkspace(userId: string): Promise<void> {
+    const meta = await this.store.getSyncMeta(userId);
+    await Promise.all([
+      this.store.saveItems(userId, []),
+      this.store.savePendingMutations(userId, []),
+      this.store.saveConflicts(userId, []),
+      this.store.saveSyncMeta(userId, {
+        cursor: null,
+        lastSyncedAt: null,
+        deviceId: meta.deviceId,
+      }),
+    ]);
   }
 
   async createLocalNote(userId: string, rawInput: CreateNoteInput): Promise<NoteItem> {
@@ -693,12 +709,40 @@ export class NotesSyncEngine {
     }
 
     const now = new Date().toISOString();
+    const prevContent = (existing.content || {}) as DocumentContent;
     const nextContent: DocumentContent = {
-      ...(existing.content || {}),
+      ...prevContent,
       ...(input.collection !== undefined
         ? { collection: input.collection || undefined }
         : {}),
+      ...(input.reading_page !== undefined
+        ? { reading_page: input.reading_page ?? undefined }
+        : {}),
+      ...(input.total_pages !== undefined
+        ? { total_pages: input.total_pages ?? undefined }
+        : {}),
+      ...(input.reading_progress_pct !== undefined
+        ? { reading_progress_pct: input.reading_progress_pct ?? undefined }
+        : {}),
+      ...(input.reading_note !== undefined
+        ? { reading_note: input.reading_note || undefined }
+        : {}),
+      ...(input.reading_bookmarks !== undefined
+        ? { reading_bookmarks: input.reading_bookmarks }
+        : {}),
     };
+
+    if (
+      nextContent.reading_page &&
+      nextContent.total_pages &&
+      nextContent.total_pages > 0 &&
+      input.reading_progress_pct === undefined
+    ) {
+      nextContent.reading_progress_pct = Math.min(
+        100,
+        Math.round((nextContent.reading_page / nextContent.total_pages) * 100)
+      );
+    }
 
     const updatedDoc: DocumentItem = {
       ...existing,

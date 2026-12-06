@@ -8,6 +8,7 @@ import {
   createSupabaseSyncTransport,
   enqueueMutation,
   extractYouTubeInfo,
+  fetchUserProfile,
   formatFileSize,
   getPrivateDocumentUrl,
   parseAndValidateHttpUrl,
@@ -15,6 +16,7 @@ import {
   resolveConflict,
   retryWithBackoff,
   sanitizeFileName,
+  saveUserDisplayName,
   searchWorkspaceItems,
   validateDocumentFile,
   type ArthaItem,
@@ -811,6 +813,146 @@ test("createLocalTask, updateLocalTask, and unified search & tag aggregation wor
   const tagFiltered = searchWorkspaceItems(allItems, "", { type: "note", tag: "postgres" });
   assert.equal(tagFiltered.length, 1);
   assert.equal(tagFiltered[0].title, "Architecture Notes");
+});
+
+test("document reading position & bookmarks sync across devices and clearLocalWorkspace preserves deviceId", async () => {
+  const userId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+  const server = new MockRemoteServer();
+  const storeA = createMemoryStore("dev-read-a");
+  const storeB = createMemoryStore("dev-read-b");
+
+  const engineA = new NotesSyncEngine(storeA, server.createTransport(), { baseDelayMs: 1 });
+  const engineB = new NotesSyncEngine(storeB, server.createTransport(), { baseDelayMs: 1 });
+
+  const doc = await engineA.createLocalDocument(userId, {
+    title: "Distributed Systems Handbook",
+    original_file_name: "distributed-systems.pdf",
+    mime_type: "application/pdf",
+    file_size: 204800,
+    storage_provider: "supabase",
+    storage_path: `${userId}/doc-1/distributed-systems.pdf`,
+    tags: ["systems"],
+  });
+
+  const updated = await engineA.updateLocalDocument(userId, doc.id, {
+    reading_page: 50,
+    total_pages: 200,
+    reading_note: "Finish chapter 4 consensus section",
+    reading_bookmarks: [
+      {
+        id: "rb-1",
+        page: 12,
+        label: "CAP theorem notes",
+        created_at: "2026-01-01T00:00:00.000Z",
+      },
+      {
+        id: "rb-2",
+        page: 50,
+        label: "Raft leader election",
+        created_at: "2026-01-02T00:00:00.000Z",
+      },
+    ],
+  });
+
+  assert.equal(updated.content.reading_page, 50);
+  assert.equal(updated.content.total_pages, 200);
+  assert.equal(updated.content.reading_progress_pct, 25);
+  assert.equal(updated.content.reading_note, "Finish chapter 4 consensus section");
+  assert.equal(updated.content.reading_bookmarks?.length, 2);
+
+  await engineA.sync(userId);
+  await engineB.sync(userId);
+
+  const stateB = await engineB.getState(userId);
+  assert.ok(stateB.deviceId.length > 0);
+  assert.equal(stateB.documents.length, 1);
+  const syncedDoc = stateB.documents[0];
+  assert.equal(syncedDoc.content.reading_page, 50);
+  assert.equal(syncedDoc.content.total_pages, 200);
+  assert.equal(syncedDoc.content.reading_progress_pct, 25);
+  assert.equal(syncedDoc.content.reading_note, "Finish chapter 4 consensus section");
+  assert.equal(syncedDoc.content.reading_bookmarks?.[1].label, "Raft leader election");
+
+  const originalDeviceId = stateB.deviceId;
+  await engineB.clearLocalWorkspace(userId);
+
+  const clearedState = await engineB.getState(userId);
+  assert.equal(clearedState.documents.length, 0);
+  assert.equal(clearedState.pendingCount, 0);
+  assert.equal(clearedState.conflicts.length, 0);
+  assert.equal(clearedState.lastSyncedAt, null);
+  assert.equal(clearedState.deviceId, originalDeviceId);
+});
+
+test("fetchUserProfile and saveUserDisplayName read and upsert profile rows", async () => {
+  const rows = new Map<string, { id: string; display_name: string | null; updated_at: string | null }>();
+
+  const mockClient: SupabaseClientLike = {
+    from(table: string) {
+      assert.equal(table, "profiles");
+      return {
+        select() {
+          const filters: Record<string, unknown> = {};
+          const builder = {
+            eq(col: string, val: unknown) {
+              filters[col] = val;
+              return builder;
+            },
+            gt() {
+              return builder;
+            },
+            order() {
+              return builder;
+            },
+            async limit() {
+              return { data: [], error: null };
+            },
+            select() {
+              return builder;
+            },
+            async single() {
+              const row = rows.get(String(filters.id)) ?? null;
+              return { data: row as unknown as ArthaItem | null, error: null };
+            },
+            async maybeSingle() {
+              const row = rows.get(String(filters.id)) ?? null;
+              return { data: row as unknown as ArthaItem | null, error: null };
+            },
+          };
+          return builder;
+        },
+        insert() {
+          throw new Error("insert not expected");
+        },
+        update() {
+          throw new Error("update not expected");
+        },
+        async upsert(values: Record<string, unknown>) {
+          const id = String(values.id);
+          rows.set(id, {
+            id,
+            display_name: (values.display_name as string | null) ?? null,
+            updated_at: (values.updated_at as string | null) ?? null,
+          });
+          return { data: null, error: null };
+        },
+      };
+    },
+  };
+
+  const initial = await fetchUserProfile(mockClient, "user-prof-1");
+  assert.deepEqual(initial, { display_name: null, updated_at: null });
+
+  const saved = await saveUserDisplayName(mockClient, "user-prof-1", "  Harshit  ");
+  assert.equal(saved.display_name, "Harshit");
+  assert.ok(typeof saved.updated_at === "string" && saved.updated_at.length > 0);
+
+  const reloaded = await fetchUserProfile(mockClient, "user-prof-1");
+  assert.equal(reloaded.display_name, "Harshit");
+  assert.equal(reloaded.updated_at, saved.updated_at);
+
+  const cleared = await saveUserDisplayName(mockClient, "user-prof-1", "   ");
+  assert.equal(cleared.display_name, null);
 });
 
 
