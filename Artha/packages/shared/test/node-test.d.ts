@@ -8,7 +8,13 @@ declare module "node:test" {
 
 declare module "node:assert/strict" {
   const assert: {
+    ok(value: unknown, message?: string): void;
     equal<T>(actual: unknown, expected: T, message?: string): void;
+    deepEqual<T>(actual: unknown, expected: T, message?: string): void;
+    throws(
+      block: () => unknown,
+      error?: RegExp | ((err: unknown) => boolean)
+    ): void;
     rejects(
       block: Promise<unknown> | (() => Promise<unknown>),
       error?: RegExp | ((err: unknown) => boolean)
