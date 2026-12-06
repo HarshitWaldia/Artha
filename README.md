@@ -78,7 +78,7 @@ pnpm install
 
 1. Create a project in the Supabase dashboard.
 2. Open the SQL Editor.
-3. Run the migration at `supabase/migrations/0001_initial_schema.sql`.
+3. Run `supabase/migrations/0001_initial_schema.sql` followed by `supabase/migrations/0002_sync_improvements.sql`.
 4. Find your project URL and publishable key (or legacy anon key) in the Supabase project settings.
 
 Do **not** put a Supabase service-role key in either client app. Client-side access must be protected by RLS policies.
@@ -177,22 +177,22 @@ Recommended common fields for syncable entities include `id`, `user_id`, `create
 ## Phased MVP roadmap
 
 ### Phase 1 — Foundation
-- [ ] Connect Supabase Auth on web and mobile.
-- [ ] Create protected routes and account sign-out.
-- [ ] Implement notes CRUD and user-scoped database policies.
-- [ ] Implement the manual Sync Now flow for notes.
-- [ ] Add loading, empty, error, and sync-status states.
+- [x] Connect Supabase Auth on web and mobile.
+- [x] Create protected routes and account sign-out.
+- [x] Implement notes CRUD and user-scoped database policies.
+- [x] Implement the manual Sync Now flow for notes.
+- [x] Add loading, empty, error, and sync-status states.
 - [ ] Test creating a note on web and retrieving it on mobile after sync.
 
 ### Phase 2 — Saved resources
-- [ ] Save and edit website bookmarks.
-- [ ] Save YouTube URLs and retrieve metadata where available.
-- [ ] Upload PDFs to private cloud storage.
-- [ ] Add a PDF reader on web and mobile.
-- [ ] Add tags, collections, and global search.
+- [x] Save and edit website bookmarks.
+- [x] Save YouTube URLs and retrieve metadata where available.
+- [x] Upload PDFs to private cloud storage.
+- [x] Add a PDF reader on web and mobile.
+- [x] Add tags, collections, and global search.
 
 ### Phase 3 — Productivity tools
-- [ ] Add tasks and checklists.
+- [x] Add tasks and checklists.
 - [ ] Add calculator, timers, unit conversion, and QR tools.
 - [ ] Add saved reading position and note pinning.
 - [ ] Improve keyboard navigation and accessibility.
