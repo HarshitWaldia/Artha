@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "./auth-provider";
 import AuthPage from "./auth/page";
+import { UtilitiesPanel } from "../components/utilities-panel";
 import { notesSyncEngine } from "../lib/notes";
 import {
   createDocumentReadUrl,
@@ -1538,10 +1539,12 @@ export default function Home() {
 
               <footer>ARTHA · FIND MEANING IN EVERYTHING</footer>
             </div>
+          ) : active === "Utilities" ? (
+            <UtilitiesPanel />
           ) : (
             <div style={{ textAlign: "center", padding: "80px 20px" }}>
               <h2>{active} Module</h2>
-              <p style={{ color: "#858695", marginTop: 8 }}>This module is not implemented yet and is scheduled for Phase 3 Utilities.</p>
+              <p style={{ color: "#858695", marginTop: 8 }}>This module is not implemented yet.</p>
               <button type="button" className="btn-secondary" style={{ marginTop: 20 }} onClick={() => setActive("Notes")}>
                 Go to Notes
               </button>
